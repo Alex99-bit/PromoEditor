@@ -10,6 +10,7 @@ public enum VideoExporter {
         musicURL: URL? = nil,
         musicVolume: Double = 0.35,
         transitionDuration: Double = 0,
+        transitionStyle: String = "crossfade",
         vfx: VFXSettings = VFXSettings(),
         overwriteExistingFile: Bool = false
     ) async throws {
@@ -59,8 +60,9 @@ public enum VideoExporter {
         guard !segments.isEmpty else { throw ExportError.noUsableVideo }
 
         let requestedTransition = max(0, min(transitionDuration, 1.0))
+        let styleList = transitionStyles(from: transitionStyle)
         let shortestClip = segments.map { CMTimeGetSeconds($0.duration) }.min() ?? 0
-        let overlap = segments.count > 1
+        let overlap = segments.count > 1 && styleList.contains(where: { $0 != .none })
             ? CMTime(seconds: min(requestedTransition, shortestClip / 2), preferredTimescale: 600)
             : .zero
         let trackCount = CMTimeCompare(overlap, .zero) > 0 ? 2 : 1
@@ -107,21 +109,87 @@ public enum VideoExporter {
                 compositionTrack: videoTracks[index % videoTracks.count],
                 at: startTimes[index]
             )
-            outgoingLayer.setOpacityRamp(
-                fromStartOpacity: 1,
-                toEndOpacity: 0,
-                timeRange: transitionRange
-            )
             let incomingLayer = makeLayerInstruction(
                 for: segments[index + 1],
                 compositionTrack: videoTracks[(index + 1) % videoTracks.count],
                 at: startTimes[index + 1]
             )
-            incomingLayer.setOpacityRamp(
-                fromStartOpacity: 0,
-                toEndOpacity: 1,
-                timeRange: transitionRange
-            )
+            let outgoingBase = segments[index].transform
+            let incomingBase = segments[index + 1].transform
+            let center = CGPoint(x: canvas.width / 2, y: canvas.height / 2)
+            var style = styleList[index % styleList.count]
+            if style == .none { style = .crossfade }
+
+            switch style {
+            case .crossfade, .none:
+                // The incoming clip fades in on top of the outgoing one. Keeping the
+                // outgoing layer fully opaque avoids the brightness dip caused by
+                // fading both layers over the black background.
+                incomingLayer.setOpacityRamp(
+                    fromStartOpacity: 0,
+                    toEndOpacity: 1,
+                    timeRange: transitionRange
+                )
+            case .slideLeft, .slideRight:
+                let direction: CGFloat = style == .slideLeft ? -1 : 1
+                let outgoingTransform = outgoingBase.concatenating(
+                    CGAffineTransform(translationX: direction * canvas.width, y: 0)
+                )
+                let incomingTransform = incomingBase.concatenating(
+                    CGAffineTransform(translationX: -direction * canvas.width, y: 0)
+                )
+                outgoingLayer.setTransformRamp(
+                    fromStart: outgoingBase,
+                    toEnd: outgoingTransform,
+                    timeRange: transitionRange
+                )
+                incomingLayer.setTransform(incomingTransform, at: startTimes[index + 1])
+                incomingLayer.setTransformRamp(
+                    fromStart: incomingTransform,
+                    toEnd: incomingBase,
+                    timeRange: transitionRange
+                )
+            case .zoom:
+                let outgoingZoom = scaled(outgoingBase, by: 1.12, around: center)
+                let incomingZoom = scaled(incomingBase, by: 0.9, around: center)
+                outgoingLayer.setTransformRamp(
+                    fromStart: outgoingBase,
+                    toEnd: outgoingZoom,
+                    timeRange: transitionRange
+                )
+                incomingLayer.setTransform(incomingZoom, at: startTimes[index + 1])
+                incomingLayer.setTransformRamp(
+                    fromStart: incomingZoom,
+                    toEnd: incomingBase,
+                    timeRange: transitionRange
+                )
+                incomingLayer.setOpacityRamp(
+                    fromStartOpacity: 0,
+                    toEndOpacity: 1,
+                    timeRange: transitionRange
+                )
+            case .whip:
+                let outgoingZoom = scaled(outgoingBase, by: 1.08, around: center)
+                let outgoingWhip = outgoingZoom.concatenating(
+                    CGAffineTransform(translationX: -canvas.width * 0.35, y: 0)
+                )
+                let incomingZoom = scaled(incomingBase, by: 1.06, around: center)
+                let incomingWhip = incomingZoom.concatenating(
+                    CGAffineTransform(translationX: canvas.width, y: 0)
+                )
+                outgoingLayer.setTransformRamp(
+                    fromStart: outgoingBase,
+                    toEnd: outgoingWhip,
+                    timeRange: transitionRange
+                )
+                incomingLayer.setTransform(incomingWhip, at: startTimes[index + 1])
+                incomingLayer.setTransformRamp(
+                    fromStart: incomingWhip,
+                    toEnd: incomingZoom,
+                    timeRange: transitionRange
+                )
+            }
+
             instructions.append(makeVideoInstruction(
                 range: transitionRange,
                 layers: [incomingLayer, outgoingLayer]
@@ -239,6 +307,29 @@ public enum VideoExporter {
         return instruction
     }
 
+    private static func scaled(
+        _ transform: CGAffineTransform,
+        by factor: CGFloat,
+        around center: CGPoint
+    ) -> CGAffineTransform {
+        let aboutCenter = CGAffineTransform(translationX: -center.x, y: -center.y)
+            .concatenating(CGAffineTransform(scaleX: factor, y: factor))
+            .concatenating(CGAffineTransform(translationX: center.x, y: center.y))
+        return transform.concatenating(aboutCenter)
+    }
+
+    private static func transitionStyles(from value: String) -> [TransitionStyle] {
+        let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalized == "auto" || normalized.isEmpty {
+            return [.slideLeft, .zoom, .whip, .crossfade, .slideRight, .zoom]
+        }
+        let styles = normalized
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .compactMap(TransitionStyle.init(rawValue:))
+        return styles.isEmpty ? [.crossfade] : styles
+    }
+
     private static func makeAnimationTool(
         settings: VFXSettings,
         canvas: CGSize,
@@ -253,21 +344,31 @@ public enum VideoExporter {
         videoLayer.frame = parentLayer.bounds
         parentLayer.addSublayer(videoLayer)
 
+        let usesEndCard = settings.logoAtEnd && settings.logoPath != nil
         if let logoPath = settings.logoPath {
-            let logoURL = URL(fileURLWithPath: logoPath)
-            guard let image = NSImage(contentsOf: logoURL) else {
-                throw ExportError.logoUnavailable(logoURL.lastPathComponent)
+            if usesEndCard {
+                try makeEndCardLayers(
+                    logoPath: logoPath,
+                    settings: settings,
+                    canvas: canvas,
+                    totalDuration: totalDuration
+                ).forEach(parentLayer.addSublayer)
+            } else {
+                let logoURL = URL(fileURLWithPath: logoPath)
+                guard let image = NSImage(contentsOf: logoURL) else {
+                    throw ExportError.logoUnavailable(logoURL.lastPathComponent)
+                }
+                var proposedRect = CGRect(origin: .zero, size: image.size)
+                guard let cgImage = image.cgImage(forProposedRect: &proposedRect, context: nil, hints: nil) else {
+                    throw ExportError.logoUnavailable(logoURL.lastPathComponent)
+                }
+                let logoLayer = CALayer()
+                logoLayer.contents = cgImage
+                logoLayer.contentsGravity = .resizeAspect
+                logoLayer.frame = CGRect(x: 72, y: 96, width: 210, height: 126)
+                logoLayer.opacity = 0.96
+                parentLayer.addSublayer(logoLayer)
             }
-            var proposedRect = CGRect(origin: .zero, size: image.size)
-            guard let cgImage = image.cgImage(forProposedRect: &proposedRect, context: nil, hints: nil) else {
-                throw ExportError.logoUnavailable(logoURL.lastPathComponent)
-            }
-            let logoLayer = CALayer()
-            logoLayer.contents = cgImage
-            logoLayer.contentsGravity = .resizeAspect
-            logoLayer.frame = CGRect(x: 72, y: 96, width: 210, height: 126)
-            logoLayer.opacity = 0.96
-            parentLayer.addSublayer(logoLayer)
         }
 
         let titleDuration = min(3.2, max(1.0, totalDuration * 0.18))
@@ -279,7 +380,7 @@ public enum VideoExporter {
                 duration: min(titleDuration, totalDuration)
             ).forEach(parentLayer.addSublayer)
         }
-        if !settings.closingText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if !usesEndCard, !settings.closingText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let duration = min(titleDuration, totalDuration)
             try makeTitleLayers(
                 text: settings.closingText,
@@ -359,7 +460,146 @@ public enum VideoExporter {
         layer.add(scale, forKey: "promoEditorTitleScale")
     }
 
-    private static func renderTitleImage(_ text: String, size: CGSize) -> CGImage? {
+    private static let brandSage = NSColor(
+        srgbRed: 61.0 / 255.0,
+        green: 97.0 / 255.0,
+        blue: 88.0 / 255.0,
+        alpha: 1
+    )
+    private static let brandTerracotta = NSColor(
+        srgbRed: 168.0 / 255.0,
+        green: 81.0 / 255.0,
+        blue: 61.0 / 255.0,
+        alpha: 1
+    )
+    private static let brandLinen = NSColor(
+        srgbRed: 247.0 / 255.0,
+        green: 243.0 / 255.0,
+        blue: 235.0 / 255.0,
+        alpha: 1
+    )
+    private static let brandMist = NSColor(
+        srgbRed: 220.0 / 255.0,
+        green: 232.0 / 255.0,
+        blue: 227.0 / 255.0,
+        alpha: 1
+    )
+
+    private static func makeEndCardLayers(
+        logoPath: String,
+        settings: VFXSettings,
+        canvas: CGSize,
+        totalDuration: Double
+    ) throws -> [CALayer] {
+        let logoURL = URL(fileURLWithPath: logoPath)
+        guard let image = NSImage(contentsOf: logoURL) else {
+            throw ExportError.logoUnavailable(logoURL.lastPathComponent)
+        }
+        var proposedRect = CGRect(origin: .zero, size: image.size)
+        guard let cgImage = image.cgImage(forProposedRect: &proposedRect, context: nil, hints: nil) else {
+            throw ExportError.logoUnavailable(logoURL.lastPathComponent)
+        }
+
+        let panelTop = canvas.height - 560
+        let panel = CALayer()
+        panel.frame = CGRect(x: 0, y: panelTop, width: canvas.width, height: 600)
+        panel.backgroundColor = brandSage.cgColor
+        panel.cornerRadius = 34
+        panel.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+
+        let accent = CALayer()
+        accent.frame = CGRect(x: 0, y: panelTop, width: canvas.width, height: 6)
+        accent.backgroundColor = brandTerracotta.cgColor
+
+        let logoWidth: CGFloat = 460
+        let logoHeight = logoWidth * 400.0 / 1200.0
+        let logo = CALayer()
+        logo.contents = cgImage
+        logo.contentsGravity = .resizeAspect
+        logo.frame = CGRect(
+            x: (canvas.width - logoWidth) / 2,
+            y: panelTop + 80,
+            width: logoWidth,
+            height: logoHeight
+        )
+
+        let tagline = settings.closingText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let taglineText = tagline.isEmpty ? "Cuidado en cada hilo." : tagline
+        let taglineSize = CGSize(width: canvas.width - 160, height: 72)
+        guard let taglineImage = renderTextImage(
+            taglineText,
+            size: taglineSize,
+            font: NSFont(name: "AvenirNext-DemiBold", size: 46) ?? NSFont.boldSystemFont(ofSize: 46),
+            color: brandLinen
+        ) else {
+            throw ExportError.titleRenderingFailed
+        }
+        let taglineLayer = CALayer()
+        taglineLayer.contents = taglineImage
+        taglineLayer.contentsGravity = .resizeAspect
+        taglineLayer.frame = CGRect(
+            x: 80,
+            y: panelTop + 268,
+            width: taglineSize.width,
+            height: taglineSize.height
+        )
+
+        let descriptor = "Limpieza profesional de sofás, colchones, sillas y tapicería"
+        let descriptorSize = CGSize(width: canvas.width - 200, height: 86)
+        guard let descriptorImage = renderTextImage(
+            descriptor,
+            size: descriptorSize,
+            font: NSFont(name: "AvenirNext-Regular", size: 25) ?? NSFont.systemFont(ofSize: 25),
+            color: brandMist,
+            lineSpacing: 4
+        ) else {
+            throw ExportError.titleRenderingFailed
+        }
+        let descriptorLayer = CALayer()
+        descriptorLayer.contents = descriptorImage
+        descriptorLayer.contentsGravity = .resizeAspect
+        descriptorLayer.frame = CGRect(
+            x: 100,
+            y: panelTop + 356,
+            width: descriptorSize.width,
+            height: descriptorSize.height
+        )
+
+        let duration = min(max(settings.logoEndDuration, 1.2), max(1.2, totalDuration))
+        let start = max(0, totalDuration - duration)
+        let layers = [panel, accent, logo, taglineLayer, descriptorLayer]
+        layers.forEach { addEndCardAnimation(to: $0, start: start, duration: duration) }
+        return layers
+    }
+
+    private static func addEndCardAnimation(to layer: CALayer, start: Double, duration: Double) {
+        let opacity = CAKeyframeAnimation(keyPath: "opacity")
+        opacity.values = [0, 1, 1]
+        opacity.keyTimes = [0, 0.22, 1]
+        opacity.beginTime = AVCoreAnimationBeginTimeAtZero + start
+        opacity.duration = duration
+        opacity.fillMode = .both
+        opacity.isRemovedOnCompletion = false
+        layer.opacity = 0
+        layer.add(opacity, forKey: "promoEditorEndCardOpacity")
+
+        let slide = CAKeyframeAnimation(keyPath: "transform.translation.y")
+        slide.values = [70, 0, 0]
+        slide.keyTimes = [0, 0.22, 1]
+        slide.beginTime = AVCoreAnimationBeginTimeAtZero + start
+        slide.duration = duration
+        slide.fillMode = .both
+        slide.isRemovedOnCompletion = false
+        layer.add(slide, forKey: "promoEditorEndCardSlide")
+    }
+
+    private static func renderTextImage(
+        _ text: String,
+        size: CGSize,
+        font: NSFont,
+        color: NSColor,
+        lineSpacing: CGFloat = 0
+    ) -> CGImage? {
         let width = max(1, Int(size.width.rounded()))
         let height = max(1, Int(size.height.rounded()))
         guard let bitmap = NSBitmapImageRep(
@@ -385,17 +625,27 @@ public enum VideoExporter {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         paragraph.lineBreakMode = .byWordWrapping
+        paragraph.lineSpacing = lineSpacing
         let attributedText = NSAttributedString(
             string: text,
             attributes: [
-                .font: NSFont.boldSystemFont(ofSize: 64),
-                .foregroundColor: NSColor.white,
+                .font: font,
+                .foregroundColor: color,
                 .paragraphStyle: paragraph
             ]
         )
         attributedText.draw(in: NSRect(origin: .zero, size: size))
         NSGraphicsContext.restoreGraphicsState()
         return bitmap.cgImage
+    }
+
+    private static func renderTitleImage(_ text: String, size: CGSize) -> CGImage? {
+        renderTextImage(
+            text,
+            size: size,
+            font: .boldSystemFont(ofSize: 64),
+            color: .white
+        )
     }
 }
 
@@ -405,6 +655,15 @@ private struct VideoSegment {
     let sourceRange: CMTimeRange
     let duration: CMTime
     let transform: CGAffineTransform
+}
+
+private enum TransitionStyle: String {
+    case crossfade
+    case slideLeft = "slideleft"
+    case slideRight = "slideright"
+    case zoom
+    case whip
+    case none
 }
 
 private final class ExportSessionBox: @unchecked Sendable {

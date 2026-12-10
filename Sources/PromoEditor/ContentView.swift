@@ -270,10 +270,25 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                 }
                 Slider(value: $editor.transitionDuration, in: 0...1, step: 0.05)
-                    .help("Duración del fundido cruzado entre clips; 0 desactiva la transición.")
+                    .help("Duración de la transición entre clips; 0 desactiva la transición.")
+                Picker("Efecto", selection: $editor.transitionStyle) {
+                    Text("Automático (variado)").tag("auto")
+                    Text("Fundido cruzado").tag("crossfade")
+                    Text("Deslizar a la izquierda").tag("slideleft")
+                    Text("Deslizar a la derecha").tag("slideright")
+                    Text("Zoom").tag("zoom")
+                    Text("Barrido rápido").tag("whip")
+                    Text("Corte directo").tag("none")
+                    if !["auto", "crossfade", "slideleft", "slideright", "zoom", "whip", "none"]
+                        .contains(editor.transitionStyle) {
+                        Text("Personalizado").tag(editor.transitionStyle)
+                    }
+                }
+                .font(.system(size: 11))
+                .pickerStyle(.menu)
                 Text(editor.transitionDuration < 0.025
                     ? "Sin transición entre tomas."
-                    : "Fundido cruzado entre tomas consecutivas.")
+                    : "Efecto aplicado entre tomas consecutivas.")
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
             }
@@ -348,7 +363,23 @@ struct ContentView: View {
                 }
             }
 
-            Text("Títulos animados y logo en zona segura para vertical.")
+            if editor.vfxSettings.logoPath != nil {
+                Toggle("Logo como cierre de marca", isOn: $editor.vfxSettings.logoAtEnd)
+                    .font(.system(size: 11))
+                if editor.vfxSettings.logoAtEnd {
+                    HStack(spacing: 8) {
+                        Text("Cierre")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                        Slider(value: $editor.vfxSettings.logoEndDuration, in: 1.2...6, step: 0.1)
+                        Text(String(format: "%.1f s", editor.vfxSettings.logoEndDuration))
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Text("Títulos animados y cierre de marca para vertical.")
                 .font(.system(size: 10))
                 .foregroundStyle(.tertiary)
         }

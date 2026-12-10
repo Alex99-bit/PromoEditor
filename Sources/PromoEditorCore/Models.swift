@@ -58,21 +58,29 @@ public struct VFXSettings: Codable, Equatable {
     public var openingText: String
     public var closingText: String
     public var logoPath: String?
+    public var logoAtEnd: Bool
+    public var logoEndDuration: Double
 
     public init(
         openingText: String = "",
         closingText: String = "",
-        logoPath: String? = nil
+        logoPath: String? = nil,
+        logoAtEnd: Bool = false,
+        logoEndDuration: Double = 2.8
     ) {
         self.openingText = openingText
         self.closingText = closingText
         self.logoPath = logoPath
+        self.logoAtEnd = logoAtEnd
+        self.logoEndDuration = logoEndDuration
     }
 
     private enum CodingKeys: String, CodingKey {
         case openingText
         case closingText
         case logoPath
+        case logoAtEnd
+        case logoEndDuration
     }
 
     public init(from decoder: Decoder) throws {
@@ -80,6 +88,8 @@ public struct VFXSettings: Codable, Equatable {
         openingText = try container.decodeIfPresent(String.self, forKey: .openingText) ?? ""
         closingText = try container.decodeIfPresent(String.self, forKey: .closingText) ?? ""
         logoPath = try container.decodeIfPresent(String.self, forKey: .logoPath)
+        logoAtEnd = try container.decodeIfPresent(Bool.self, forKey: .logoAtEnd) ?? false
+        logoEndDuration = try container.decodeIfPresent(Double.self, forKey: .logoEndDuration) ?? 2.8
     }
 }
 
@@ -90,6 +100,7 @@ public struct PromoProject: Codable {
     public var musicPath: String?
     public var musicVolume: Double
     public var transitionDuration: Double
+    public var transitionStyle: String
     public var vfx: VFXSettings
 
     public init(
@@ -99,6 +110,7 @@ public struct PromoProject: Codable {
         musicPath: String? = nil,
         musicVolume: Double = 0.35,
         transitionDuration: Double = 0.35,
+        transitionStyle: String = "crossfade",
         vfx: VFXSettings = VFXSettings()
     ) {
         self.version = version
@@ -107,6 +119,7 @@ public struct PromoProject: Codable {
         self.musicPath = musicPath
         self.musicVolume = musicVolume
         self.transitionDuration = transitionDuration
+        self.transitionStyle = transitionStyle
         self.vfx = vfx
     }
 
@@ -117,6 +130,7 @@ public struct PromoProject: Codable {
         case musicPath
         case musicVolume
         case transitionDuration
+        case transitionStyle
         case vfx
     }
 
@@ -128,6 +142,7 @@ public struct PromoProject: Codable {
         musicPath = try container.decodeIfPresent(String.self, forKey: .musicPath)
         musicVolume = try container.decodeIfPresent(Double.self, forKey: .musicVolume) ?? 0.35
         transitionDuration = try container.decodeIfPresent(Double.self, forKey: .transitionDuration) ?? 0
+        transitionStyle = try container.decodeIfPresent(String.self, forKey: .transitionStyle) ?? "crossfade"
         vfx = try container.decodeIfPresent(VFXSettings.self, forKey: .vfx) ?? VFXSettings()
     }
 }

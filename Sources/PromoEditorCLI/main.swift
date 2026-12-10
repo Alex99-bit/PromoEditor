@@ -25,6 +25,7 @@ enum PromoEditorCLI {
                 musicURL: project.musicPath.map { URL(fileURLWithPath: $0) },
                 musicVolume: project.musicVolume,
                 transitionDuration: project.transitionDuration,
+                transitionStyle: project.transitionStyle,
                 vfx: project.vfx,
                 overwriteExistingFile: arguments.contains("--overwrite")
             )

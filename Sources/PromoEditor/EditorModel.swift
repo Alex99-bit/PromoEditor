@@ -17,6 +17,7 @@ final class EditorModel: ObservableObject {
     @Published var backgroundMusicURL: URL?
     @Published var musicVolume = 0.35
     @Published var transitionDuration = 0.35
+    @Published var transitionStyle = "auto"
     @Published var vfxSettings = VFXSettings()
     @Published var isLoading = false
     @Published var isExporting = false
@@ -217,6 +218,7 @@ final class EditorModel: ObservableObject {
                 musicPath: backgroundMusicURL?.path,
                 musicVolume: musicVolume,
                 transitionDuration: transitionDuration,
+                transitionStyle: transitionStyle,
                 vfx: vfxSettings
             )
             let encoder = JSONEncoder()
@@ -248,6 +250,7 @@ final class EditorModel: ObservableObject {
                 .flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
             musicVolume = max(0, min(project.musicVolume, 1))
             transitionDuration = max(0, min(project.transitionDuration, 1))
+            transitionStyle = project.transitionStyle
             vfxSettings = project.vfx
             if let logoPath = vfxSettings.logoPath,
                !FileManager.default.fileExists(atPath: logoPath) {
@@ -281,6 +284,7 @@ final class EditorModel: ObservableObject {
                     musicURL: backgroundMusicURL,
                     musicVolume: musicVolume,
                     transitionDuration: transitionDuration,
+                    transitionStyle: transitionStyle,
                     vfx: vfxSettings,
                     overwriteExistingFile: true
                 )

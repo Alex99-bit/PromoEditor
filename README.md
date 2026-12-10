@@ -9,13 +9,15 @@ verticales a partir de videos existentes.
 - Previsualizar clips y añadirlos a una secuencia.
 - Cambiar el orden, quitar tomas y ajustar sus puntos de inicio y fin.
 - Exportar una secuencia vertical 9:16 en MP4 (1080 × 1920).
-- Aplicar un fundido cruzado configurable entre clips (0–1 s) o elegir corte
-  directo; proyectos anteriores conservan sus cortes.
+- Aplicar transiciones configurables entre clips (0–1 s): fundido cruzado,
+  deslizamiento, zoom, barrido rápido o modo automático variado; también se
+  puede elegir corte directo. Los proyectos anteriores conservan sus cortes.
 - Guardar y abrir proyectos `.json`; ese formato también permite que un
   asistente proponga o edite la lista de tomas.
 - Exportar proyectos desde Terminal con `PromoEditorCLI`, usando el mismo
   motor que la app.
-- Añadir títulos animados de apertura y cierre, además de un logo superpuesto.
+- Añadir títulos animados de apertura y cierre, un logo fijo o una tarjeta de
+  marca al final con logo, tagline y descriptor; música opcional con fundidos.
 
 Los originales no se modifican. El exportador crea un archivo nuevo; el
 encuadre vertical rellena el lienzo recortando el centro de cada toma.
@@ -40,6 +42,12 @@ dist/PromoEditorCLI --project mi-proyecto.promo.json --output prueba.mp4
 
 Por seguridad, el comando no reemplaza archivos existentes salvo que se
 indique expresamente `--overwrite`.
+
+Para estabilizar una toma antes de montarla (requiere `brew install ffmpeg-full`):
+
+```sh
+tools/stabilize_clip.sh original.mp4 dist/estabilizados/toma-estabilizada.mp4
+```
 También se puede abrir la app directamente con un proyecto:
 
 ```sh
